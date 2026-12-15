@@ -11,6 +11,9 @@ ChromeUtils.defineESModuleGetters(lazy, {
     "moz-src:///toolkit/components/enterprise/modules/EnterpriseCommon.sys.mjs",
   createEnterpriseLogger:
     "moz-src:///toolkit/components/enterprise/modules/EnterpriseCommon.sys.mjs",
+  FXA_PWDMGR_PLAINTEXT_FIELDS:
+    "resource://gre/modules/FxAccountsCommon.sys.mjs",
+  FXA_PWDMGR_SECURE_FIELDS: "resource://gre/modules/FxAccountsCommon.sys.mjs",
 });
 
 ChromeUtils.defineLazyGetter(lazy, "log", () => {
@@ -44,7 +47,9 @@ export class EnterpriseStorageManager {
     // unhandled exception when it is GCd - so add an empty .catch handler here
     // to prevent this.
     this.#getAccountDataPromise.catch(() => {});
-    this.#getAccountDataPromise = lazy.ConsoleClient.getFxAccountData();
+    this.#getAccountDataPromise = lazy.ConsoleClient.getFxAccountData().then(
+      data => data && Object.assign(Object.create(null), data)
+    );
   }
 
   /**
@@ -93,7 +98,8 @@ export class EnterpriseStorageManager {
    *
    * @param {object} newFields - fields that need to be updated in the cache.
    *
-   * @throws {Error} If no user is logged in or if caller tries to change uid.
+   * @throws {Error} If no user is logged in, if caller tries to change uid or
+   *   if a non-null value is given for an unknown field.
    *
    * @returns {Promise<void>} Promise resolving once the in-memory cache is updated
    */
@@ -111,7 +117,18 @@ export class EnterpriseStorageManager {
 
     lazy.log.debug("_updateAccountData with items", Object.keys(newFields));
 
-    for (let [name, value] of Object.entries(newFields)) {
+    const entries = Object.entries(newFields);
+    for (const [name, value] of entries) {
+      if (
+        value != null &&
+        !lazy.FXA_PWDMGR_PLAINTEXT_FIELDS.has(name) &&
+        !lazy.FXA_PWDMGR_SECURE_FIELDS.has(name)
+      ) {
+        throw new Error("unexpected field '" + name + "'");
+      }
+    }
+
+    for (const [name, value] of entries) {
       if (value == null) {
         delete data[name];
       } else {
